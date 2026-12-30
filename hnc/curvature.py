@@ -95,7 +95,14 @@ def null_space(op, n, mu_rel, dtype, device, method='dense', k=64, exclude=None)
         V = V[:, lam <= mu_rel * lam_max]
         apply = vmap(op, in_dims=1, out_dims=1)
     if exclude is not None:
-        U, S, _ = torch.linalg.svd(V - exclude @ (exclude.T @ V), full_matrices=False)
+        R = V - exclude @ (exclude.T @ V)
+        try:
+            U, S, _ = torch.linalg.svd(R, full_matrices=False)
+        except torch.linalg.LinAlgError:
+            # R has many singular values near 0 (directions inside the excluded span), and the
+            # float32 LAPACK solver on CPU can fail to converge on it; float64 does not
+            U, S, _ = torch.linalg.svd(R.double(), full_matrices=False)
+            U, S = U.to(R.dtype), S.to(R.dtype)
         V = U[:, S > 0.5]               # keep what lies mostly outside the excluded span
     lam, Y = torch.linalg.eigh(V.T @ apply(V))
     order = lam.abs().argsort()
